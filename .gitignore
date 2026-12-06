@@ -1,0 +1,7 @@
+target/
+src/ui/node_modules/
+.jqwik-database
+.DS_Store
+*.iml
+.idea/
+.vscode/
