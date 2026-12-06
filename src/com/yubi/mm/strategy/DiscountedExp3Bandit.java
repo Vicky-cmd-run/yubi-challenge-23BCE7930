@@ -23,10 +23,10 @@ public final class DiscountedExp3Bandit {
             double baseSizeFraction) {}
 
     public static final ArmProfile[] ARMS = {
-        new ArmProfile("TIGHT_HARVEST",     0.045, 1.65, 1.10, 1.00),
-        new ArmProfile("BALANCED_GLFT",     0.110, 1.15, 1.75, 0.85),
-        new ArmProfile("INVENTORY_UNWIND",  0.260, 1.00, 2.10, 0.75),
-        new ArmProfile("TOXIC_FORTRESS",    0.180, 0.65, 3.40, 0.50)
+        new ArmProfile("TIGHT_HARVEST",     0.045, 1.65, 1.15, 1.00),
+        new ArmProfile("BALANCED_GLFT",     0.100, 1.20, 1.75, 1.00),
+        new ArmProfile("INVENTORY_UNWIND",  0.250, 1.00, 2.15, 0.85),
+        new ArmProfile("TOXIC_FORTRESS",    0.180, 0.65, 3.40, 0.55)
     };
 
     private static final int NUM_ARMS = ARMS.length;
@@ -77,10 +77,18 @@ public final class DiscountedExp3Bandit {
         ticksUntilResample = RESAMPLE_EPOCH_TICKS;
         recomputeProbabilities();
 
-        double u = rng.nextDouble();
+        // Belief-conditioned gating: avoid random exploration into 55%-size TOXIC_FORTRESS when market is clearly calm
+        boolean calmRegime = (probToxic < 0.18 && probSpoof < 0.20);
+        int maxArm = calmRegime ? (NUM_ARMS - 1) : NUM_ARMS;
+        double norm = 0.0;
+        for (int i = 0; i < maxArm; i++) {
+            norm += probabilities[i];
+        }
+
+        double u = rng.nextDouble() * norm;
         double cdf = 0.0;
-        int chosen = NUM_ARMS - 1;
-        for (int i = 0; i < NUM_ARMS; i++) {
+        int chosen = maxArm - 1;
+        for (int i = 0; i < maxArm; i++) {
             cdf += probabilities[i];
             if (u <= cdf) {
                 chosen = i;

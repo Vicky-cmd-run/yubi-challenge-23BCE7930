@@ -5,7 +5,10 @@ import com.yubi.mm.core.FixedPoint;
 import com.yubi.mm.gateway.WebSocketTournamentAdapter;
 import com.yubi.mm.lob.LimitOrderBook;
 import com.yubi.mm.server.WarRoomHttpServer;
+import com.yubi.mm.sim.RobustnessSweep;
 import com.yubi.mm.sim.TournamentSimulator;
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,6 +34,8 @@ public final class Main {
 
     public static void main(String[] args) throws Exception {
         boolean serveUi = false;
+        boolean sweep = false;
+        boolean sweepDevOnly = false;
         int port = 8080;
         String liveWsUrl = null;
         String apiKey = "";
@@ -39,6 +44,10 @@ public final class Main {
         for (String arg : args) {
             if ("--serve".equals(arg) || "--ui".equals(arg)) {
                 serveUi = true;
+            } else if ("--sweep".equals(arg)) {
+                sweep = true;
+            } else if ("--sweep-dev".equals(arg)) {
+                sweepDevOnly = true;
             } else if (arg.startsWith("--port=")) {
                 port = Integer.parseInt(arg.substring("--port=".length()));
             } else if (arg.startsWith("--live-ws=")) {
@@ -71,6 +80,11 @@ public final class Main {
 
         TournamentSimulator simulator = new TournamentSimulator(20261204L);
 
+        if (sweep || sweepDevOnly) {
+            runSweep(simulator, !sweepDevOnly);
+            return;
+        }
+
         if (serveUi) {
             WarRoomHttpServer warRoom = new WarRoomHttpServer(port, simulator);
             warRoom.start();
@@ -87,19 +101,40 @@ public final class Main {
         runHeadlessBenchmarkSuite(simulator);
     }
 
+    private static void runSweep(TournamentSimulator simulator, boolean includeHeldOut) {
+        simulator.runScenarioHeadless(TournamentSimulator.BENCHMARK_SUITE[3], true);
+        var suite = TournamentSimulator.BENCHMARK_SUITE;
+        com.yubi.mm.sim.RobustnessSweep.printHeader("DEV seeds (used for tuning), n=" + com.yubi.mm.sim.RobustnessSweep.DEV_SEEDS.length);
+        for (var cfg : suite) {
+            com.yubi.mm.sim.RobustnessSweep.printRow(
+                    com.yubi.mm.sim.RobustnessSweep.run(simulator, cfg, com.yubi.mm.sim.RobustnessSweep.DEV_SEEDS));
+        }
+        if (includeHeldOut) {
+            System.out.println();
+            com.yubi.mm.sim.RobustnessSweep.printHeader("HELD-OUT seeds (never tuned on), n=" + com.yubi.mm.sim.RobustnessSweep.HELD_OUT_SEEDS.length);
+            for (var cfg : suite) {
+                com.yubi.mm.sim.RobustnessSweep.printRow(
+                        com.yubi.mm.sim.RobustnessSweep.run(simulator, cfg, com.yubi.mm.sim.RobustnessSweep.HELD_OUT_SEEDS));
+            }
+        }
+    }
+
     private static void runHeadlessBenchmarkSuite(TournamentSimulator simulator) throws Exception {
         long wallStartNs = System.nanoTime();
 
         System.out.println("================================================================================================================");
         System.out.println("  YUBI ENGINEERING CHALLENGE - PROBLEM 3: ADVERSARIAL MARKET-MAKING AGENT");
-        System.out.println("  Architecture: Zero-GC L3 Book | Age-Microprice | 3-State Bayesian HMM | GLFT + EXP3 Bandit | Simplex Shield");
+        System.out.println("  Architecture: L3 Slab Book | Age-Microprice | 3-State Bayesian HMM | GLFT + EXP3 Bandit | Simplex Shield");
         System.out.println("================================================================================================================");
-        System.out.print("  [1/3] Running JVM HotSpot C2 JIT Warmup (12,000 multi-agent ticks)... ");
+        System.out.print("  [1/4] Running JVM HotSpot C2 JIT Warmup (12,000 multi-agent ticks)... ");
 
         simulator.runScenarioHeadless(TournamentSimulator.BENCHMARK_SUITE[3], true);
         System.out.println("DONE");
 
-        System.out.println("  [2/3] Executing 4-Regime Out-of-Sample & Head-to-Head Tournament Suite...");
+        long gcCountBefore = totalGcCount();
+        long gcTimeMsBefore = totalGcTimeMs();
+
+        System.out.println("  [2/4] Single-Seed Attribution & Latency Telemetry (36,000 multi-agent ticks):");
         System.out.println("----------------------------------------------------------------------------------------------------------------");
         System.out.printf(Locale.ROOT,
                 "%-28s | %10s | %10s | %10s | %8s | %7s | %8s | %8s | %6s%n",
@@ -128,20 +163,33 @@ public final class Main {
         }
         System.out.println("----------------------------------------------------------------------------------------------------------------");
 
+        long gcCollectionsDelta = totalGcCount() - gcCountBefore;
+        long gcPauseMsDelta = totalGcTimeMs() - gcTimeMsBefore;
+
+        System.out.println("  [3/4] Held-Out Multi-Seed Robustness Sweep (n=" + RobustnessSweep.HELD_OUT_SEEDS.length + " unseen seeds/scenario = 120 runs):");
+        System.out.println("----------------------------------------------------------------------------------------------------------------");
+        RobustnessSweep.printHeader("  Untouched Held-Out Evaluation (seeds 1001..1030, never used for parameter tuning):");
+        for (TournamentSimulator.ScenarioConfig cfg : TournamentSimulator.BENCHMARK_SUITE) {
+            RobustnessSweep.Summary s = RobustnessSweep.run(simulator, cfg, RobustnessSweep.HELD_OUT_SEEDS);
+            RobustnessSweep.printRow(s);
+            allPassed &= s.allInvariantsHeld();
+        }
+        System.out.println("----------------------------------------------------------------------------------------------------------------");
+
         TournamentSimulator.BenchmarkResult tourney = results.get(results.size() - 1);
         double wallElapsedMs = (System.nanoTime() - wallStartNs) / 1_000_000.0;
 
-        System.out.println("  [3/3] Full 6-Agent Tournament Attribution & Systems Summary:");
+        System.out.println("  [4/4] Runtime & Safety Telemetry Summary:");
         System.out.printf(Locale.ROOT,
-                "    - PnL Attribution: Total=%+.2f USD (Spread=%+.2f | Carry=%+.2f | Maker Rebates=%+.2f USD)%n",
+                "    - Tournament Attribution: Total=%+.2f USD (Spread=%+.2f | Carry=%+.2f | Maker Rebates=%+.2f USD)%n",
                 tourney.ourPnlDollars(), tourney.spreadCaptureDollars(), tourney.inventoryDriftDollars(), tourney.netRebatesDollars());
         System.out.printf(Locale.ROOT,
-                "    - Risk & Safety:   Max |Inventory|=%d / 80 lots | Shield Interventions=%d | Halts=%d | All Invariants=%s%n",
-                tourney.maxAbsInventory(), tourney.shieldInterventions(), tourney.haltCount(), allPassed ? "VERIFIED" : "BREACHED");
+                "    - Risk & GC Telemetry:    Max |Inventory|=%d / 80 lots | GC Cycles=%d (%d ms) | All Invariants=%s%n",
+                tourney.maxAbsInventory(), gcCollectionsDelta, gcPauseMsDelta, allPassed ? "VERIFIED" : "BREACHED");
         System.out.printf(Locale.ROOT,
-                "    - Quote Latency:   p50=%d ns | p99=%d ns | p99.9=%d ns | Total Wall Time=%.1f ms%n",
+                "    - Quote Latency:          p50=%d ns | p99=%d ns | p99.9=%d ns | Total Suite Wall Time=%.1f ms%n",
                 tourney.p50LatencyNs(), tourney.p99LatencyNs(), tourney.p999LatencyNs(), wallElapsedMs);
-        System.out.println("    - Tip: Run `make ui` (or pass `--serve`) to launch the Live Interactive React War-Room at http://localhost:8080");
+        System.out.println("    - Tip: Run `make ui` (or pass `--serve`) to launch the Live Execution Desk at http://localhost:8080");
         System.out.println("================================================================================================================");
 
         writeSummaryJson(results, wallElapsedMs);
@@ -177,5 +225,23 @@ public final class Main {
         }
         sb.append("\n  ]\n}\n");
         Files.writeString(outDir.resolve("benchmark_summary.json"), sb.toString(), StandardCharsets.UTF_8);
+    }
+
+    private static long totalGcCount() {
+        long sum = 0L;
+        for (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {
+            long c = gc.getCollectionCount();
+            if (c > 0) sum += c;
+        }
+        return sum;
+    }
+
+    private static long totalGcTimeMs() {
+        long sum = 0L;
+        for (GarbageCollectorMXBean gc : ManagementFactory.getGarbageCollectorMXBeans()) {
+            long t = gc.getCollectionTime();
+            if (t > 0) sum += t;
+        }
+        return sum;
     }
 }

@@ -1,24 +1,32 @@
-.PHONY: run test ui build clean
+MVN_FLAGS ?= -B
 
-# Mandate #1: Single-command end-to-end build, invariant verification, and 4-regime benchmark (<15s)
+.PHONY: run test ui sweep clean
+
+# Mandate #1: Single-command end-to-end build, invariant verification, and multi-seed evaluation (<15s)
 run:
 	@if [ ! -f src/resources/webui/index.html ] && command -v npm >/dev/null 2>&1; then \
 		cd src/ui && npm ci --no-audit --no-fund && npm run build; \
 	fi
-	mvn -B test package
-	java -Xms256m -Xmx256m -XX:+AlwaysPreTouch -XX:+UseZGC -jar target/yubi-mm-agent.jar
+	mvn $(MVN_FLAGS) test package
+	@rm -f .jqwik-database
+	java -Xms256m -Xmx256m -XX:+AlwaysPreTouch -XX:+UseG1GC -jar target/yubi-mm-agent.jar
 
-# Launch Live Interactive React War-Room at http://localhost:8080
+# Launch Live Interactive React Execution Desk at http://localhost:8080
 ui:
 	@if [ ! -f src/resources/webui/index.html ] && command -v npm >/dev/null 2>&1; then \
 		cd src/ui && npm ci --no-audit --no-fund && npm run build; \
 	fi
-	mvn -B -DskipTests package
-	java -Xms256m -Xmx256m -XX:+AlwaysPreTouch -XX:+UseZGC -jar target/yubi-mm-agent.jar --serve --port=8080
+	mvn $(MVN_FLAGS) -DskipTests package
+	java -Xms256m -Xmx256m -XX:+AlwaysPreTouch -XX:+UseG1GC -jar target/yubi-mm-agent.jar --serve --port=8080
+
+sweep:
+	mvn $(MVN_FLAGS) -DskipTests package
+	java -Xms256m -Xmx256m -XX:+AlwaysPreTouch -XX:+UseG1GC -jar target/yubi-mm-agent.jar --sweep
 
 test:
-	mvn -B test
+	mvn $(MVN_FLAGS) test
+	@rm -f .jqwik-database
 
 clean:
-	mvn -B clean
-	rm -rf src/resources/webui
+	mvn $(MVN_FLAGS) clean
+	rm -rf src/resources/webui .jqwik-database

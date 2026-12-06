@@ -82,9 +82,9 @@ public final class GlftSystem1Policy {
         double reservationTicks = fairValueTicks - inventorySkewTicks + informedFlowShift;
 
         // 3. Base GLFT half-spread + Asymmetric Adverse-Selection Shield
-        // Competitive inside maker spread (~0.75 - 1.05 ticks -> 2 ticks full spread) in calm regimes to win FIFO retail flow,
-        // expanding sharply and asymmetrically when Bayesian HMM detects toxic sweeps!
-        double glftBaseHalfSpread = 0.72 + 0.12 * gamma * sigma * sigma;
+        // Preserve competitive ~1.15 - 1.45 tick half-spread in calm markets (avoid over-narrowing margin to 1 tick
+        // when book spread is already wide), expanding sharply and asymmetrically under toxic sweeps!
+        double glftBaseHalfSpread = 1.12 + 0.14 * gamma * sigma * sigma;
         double toxMagnitude = arm.toxicityAlpha() * (2.05 * effectiveToxic + 0.35 * effectiveSpoof) * sigma;
 
         double bidToxAdd;

@@ -32,6 +32,15 @@ class TournamentAdapterTest {
         assertTrue(outboundFrames.stream().anyMatch(f -> f.contains("\"action\":\"NEW_ORDER\"") && f.contains("\"side\":\"BUY\"") && f.contains("\"postOnly\":true")));
         assertTrue(outboundFrames.stream().anyMatch(f -> f.contains("\"action\":\"NEW_ORDER\"") && f.contains("\"side\":\"SELL\"") && f.contains("\"postOnly\":true")));
 
+        // Inbound TRADE against resting order #501 (partial fill 30 of 50 lots, then remaining 20 lots)
+        adapter.handleInboundWireMessage(
+                "{\"type\":\"TRADE\",\"makerOrderId\":501,\"makerId\":9,\"takerOrderId\":900,\"takerId\":8,\"side\":\"SELL\",\"priceTicks\":9995,\"qtyLots\":30,\"tsNs\":41000000}");
+        assertTrue(shadowBook.verifyBookInvariants(), "Shadow book invariants must hold after partial external TRADE");
+
+        adapter.handleInboundWireMessage(
+                "{\"type\":\"TRADE\",\"makerOrderId\":501,\"makerId\":9,\"takerOrderId\":901,\"takerId\":8,\"side\":\"SELL\",\"priceTicks\":9995,\"qtyLots\":20,\"tsNs\":42000000}");
+        assertTrue(shadowBook.verifyBookInvariants(), "Shadow book invariants must hold after full external TRADE");
+
         // Verify graceful disconnect emits CANCEL_ALL safety frame
         adapter.disconnect();
         assertFalse(adapter.isConnected());

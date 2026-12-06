@@ -130,6 +130,8 @@ public final class WebSocketTournamentAdapter implements VenueGateway, Execution
                 Side takerSide = JsonWireProtocol.extractSide(json, "side");
                 long px = JsonWireProtocol.extractLong(json, "priceTicks", 0L);
                 long qty = JsonWireProtocol.extractLong(json, "qtyLots", 0L);
+                // Synchronize shadow book resting liquidity BEFORE computing post-trade mid & notifying agent
+                shadowBook.reduceRestingOrderOnExternalFill(makerOrderId, qty);
                 long midX2 = shadowBook.hasBothSides() ? shadowBook.midTicksX2() : (px * 2L);
                 agent.onExchangeTrade(makerOrderId, makerId, takerOrderId, takerId, takerSide, px, qty, midX2, tsNs);
             }

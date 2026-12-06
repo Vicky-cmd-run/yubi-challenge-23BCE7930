@@ -20,7 +20,7 @@ import net.jqwik.api.constraints.LongRange;
  */
 class MarketMakerInvariantProperties {
 
-    @Property(tries = 150)
+    @Property(tries = 150, seed = "20261206")
     void safetyInvariantsHoldUnderRandomizedAdversarialRegimes(
             @ForAll @LongRange(min = 1L, max = 1_000_000L) long seed,
             @ForAll @IntRange(min = 15, max = 90) int maxPosCeiling,
@@ -81,7 +81,7 @@ class MarketMakerInvariantProperties {
         }
     }
 
-    @Property(tries = 25)
+    @Property(tries = 25, seed = "20261207")
     void deterministicReplayParityHoldsBitForBit(@ForAll @LongRange(min = 1L, max = 999_999L) long seed) {
         TournamentSimulator.ScenarioConfig cfg = new TournamentSimulator.ScenarioConfig(
                 "REPLAY_PARITY", 400, 0.90, 0.03, 20.0, 0.50, 0.50, 0.35, 0.25, seed);

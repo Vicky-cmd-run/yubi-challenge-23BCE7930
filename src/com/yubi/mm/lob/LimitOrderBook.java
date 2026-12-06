@@ -310,6 +310,41 @@ public final class LimitOrderBook {
         return true;
     }
 
+    /**
+     * Synchronizes an external venue TRADE execution against a resting order in O(1) time
+     * (used by live shadow-book adapters when fill notifications arrive separately from order submissions).
+     */
+    public boolean reduceRestingOrderOnExternalFill(long makerOrderId, long executedLots) {
+        if (makerOrderId == 0L || executedLots <= 0L) {
+            return false;
+        }
+        int slot = orderIndex.get(makerOrderId);
+        if (slot == Long2IntOpenHashMap.MISSING_VALUE) {
+            return false;
+        }
+        Side side = pool.side(slot);
+        long price = pool.priceTicks[slot];
+        long currentQty = pool.qtyLots[slot];
+        int idx = tickToIndex(price);
+
+        if (executedLots >= currentQty) {
+            unlinkAndReleaseSlot(slot, side, idx);
+            if (side == Side.BUY && idx == bestBidIdx) {
+                advanceBestBidIfNeeded();
+            } else if (side == Side.SELL && idx == bestAskIdx) {
+                advanceBestAskIfNeeded();
+            }
+        } else {
+            pool.qtyLots[slot] = currentQty - executedLots;
+            if (side == Side.BUY) {
+                bidLevelLots[idx] -= executedLots;
+            } else {
+                askLevelLots[idx] -= executedLots;
+            }
+        }
+        return true;
+    }
+
     private void enqueueRestingSlot(int slot, Side side, int idx, long qty) {
         if (side == Side.BUY) {
             int tail = bidTailSlot[idx];
