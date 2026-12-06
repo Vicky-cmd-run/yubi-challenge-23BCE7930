@@ -1,5 +1,9 @@
 package com.yubi.mm;
 
+import com.yubi.mm.agent.MarketMakerAgent;
+import com.yubi.mm.core.FixedPoint;
+import com.yubi.mm.gateway.WebSocketTournamentAdapter;
+import com.yubi.mm.lob.LimitOrderBook;
 import com.yubi.mm.server.WarRoomHttpServer;
 import com.yubi.mm.sim.TournamentSimulator;
 import java.nio.charset.StandardCharsets;
@@ -28,13 +32,41 @@ public final class Main {
     public static void main(String[] args) throws Exception {
         boolean serveUi = false;
         int port = 8080;
+        String liveWsUrl = null;
+        String apiKey = "";
+        int participantId = 1;
 
         for (String arg : args) {
             if ("--serve".equals(arg) || "--ui".equals(arg)) {
                 serveUi = true;
             } else if (arg.startsWith("--port=")) {
                 port = Integer.parseInt(arg.substring("--port=".length()));
+            } else if (arg.startsWith("--live-ws=")) {
+                liveWsUrl = arg.substring("--live-ws=".length());
+            } else if (arg.startsWith("--api-key=")) {
+                apiKey = arg.substring("--api-key=".length());
+            } else if (arg.startsWith("--participant-id=")) {
+                participantId = Integer.parseInt(arg.substring("--participant-id=".length()));
             }
+        }
+
+        if (liveWsUrl != null && !liveWsUrl.isBlank()) {
+            LimitOrderBook shadowBook = new LimitOrderBook(5_000L, 15_000L, 16_384);
+            MarketMakerAgent liveAgent = new MarketMakerAgent(
+                    participantId,
+                    10_000L,
+                    18L,
+                    80L,
+                    FixedPoint.ticksToSubTicks(3_500L),
+                    35_000_000L,
+                    -1L,
+                    System.nanoTime());
+            WebSocketTournamentAdapter adapter = new WebSocketTournamentAdapter(liveAgent, shadowBook);
+            System.out.println("Connecting MarketMakerAgent (participantId=" + participantId + ") to live venue: " + liveWsUrl);
+            adapter.connect(liveWsUrl, apiKey);
+            System.out.println("Connected! Streaming live quotes with SimplexSafetyShield active. Press Ctrl+C for safe CANCEL_ALL shutdown.");
+            new CountDownLatch(1).await();
+            return;
         }
 
         TournamentSimulator simulator = new TournamentSimulator(20261204L);
