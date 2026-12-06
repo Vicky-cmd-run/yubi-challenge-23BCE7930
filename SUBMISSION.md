@@ -2,7 +2,7 @@
 **Candidate Name:** VIGNESH G A
 **Institution & Roll Identifier:** VIT | 23BCE7930
 **GitHub Repository Link:** https://github.com/Vicky-cmd-run/yubi-challenge-23BCE7930
-**Target Commit Hash:** PENDING_SHA_PLACEHOLDER
+**Target Commit Hash:** dc732ebc4bdc9bf6821fc979c3d05a9cde7663a8
 
 ### 1. Problem Definition
 Market makers quote continuous two-sided liquidity to earn bid-ask spreads while facing **inventory drift** and **adverse selection** (informed snipers sweeping stale quotes ahead of price jumps, plus spoofers distorting book depth). We engineer a deterministic, allocation-bounded Java 21 agent that harvests spread while strictly preserving exposure and accounting invariants across unseen regimes.
